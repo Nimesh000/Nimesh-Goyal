@@ -1,0 +1,59 @@
+name: ai-deals-bot
+
+on:
+  schedule:
+    # Every 2 hours. Tweak as you like; longer intervals = more battery for free tiers.
+    - cron: "0 */2 * * *"
+  workflow_dispatch: {}     # allow manual runs from the Actions tab
+
+# Need write access so we can commit the updated SQLite state file back.
+permissions:
+  contents: write
+
+concurrency:
+  group: ai-deals-bot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ai-deals-bot
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: ai-deals-bot/requirements.txt
+
+      - name: Install deps
+        run: pip install -r requirements.txt
+
+      - name: Run bot
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID:   ${{ secrets.TELEGRAM_CHAT_ID }}
+          GEMINI_API_KEY:     ${{ secrets.GEMINI_API_KEY }}
+          REDDIT_CLIENT_ID:     ${{ secrets.REDDIT_CLIENT_ID }}
+          REDDIT_CLIENT_SECRET: ${{ secrets.REDDIT_CLIENT_SECRET }}
+          REDDIT_USER_AGENT:    "ai-deals-bot/0.1 by github-actions"
+        run: python main.py
+
+      - name: Commit updated state
+        run: |
+          if [[ -n "$(git status --porcelain ai-deals-bot/state)" ]]; then
+            git config user.name  "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add ai-deals-bot/state
+            git commit -m "chore(bot): update seen state [skip ci]"
+            git push
+          else
+            echo "No state changes to commit."
+          fi
